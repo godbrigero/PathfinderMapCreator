@@ -1,0 +1,750 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Image Resolution Editor</title>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+          Oxygen, Ubuntu, Cantarell, sans-serif;
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        min-height: 100vh;
+        padding: 20px;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+      }
+
+      .container {
+        background: white;
+        border-radius: 20px;
+        box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+        padding: 40px;
+        max-width: 900px;
+        width: 100%;
+      }
+
+      h1 {
+        color: #2d5016;
+        text-align: center;
+        margin-bottom: 30px;
+        font-size: 2.5em;
+        font-weight: 700;
+      }
+
+      .upload-section {
+        margin-bottom: 30px;
+      }
+
+      .file-input-wrapper {
+        position: relative;
+        display: inline-block;
+        width: 100%;
+      }
+
+      .file-input {
+        position: absolute;
+        opacity: 0;
+        width: 100%;
+        height: 100%;
+        cursor: pointer;
+      }
+
+      .file-input-label {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+        border: 3px dashed #4a7c2a;
+        border-radius: 12px;
+        background: #f0f7ed;
+        color: #2d5016;
+        font-size: 1.1em;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.3s ease;
+      }
+
+      .file-input-label:hover {
+        background: #e0f0d8;
+        border-color: #3a6a1f;
+      }
+
+      .file-input-label.has-file {
+        background: #4a7c2a;
+        color: white;
+        border-color: #3a6a1f;
+      }
+
+      .preview-section {
+        margin-bottom: 30px;
+        text-align: center;
+      }
+
+      .canvas-container {
+        margin: 20px 0;
+        display: inline-block;
+        border: 2px solid #4a7c2a;
+        border-radius: 12px;
+        padding: 10px;
+        background: #f9f9f9;
+        position: relative;
+        overflow: auto;
+        max-width: 100%;
+      }
+
+      canvas {
+        max-width: 100%;
+        height: auto;
+        display: block;
+        border-radius: 8px;
+        max-height: 70vh;
+      }
+
+      .info-display {
+        margin: 15px 0;
+        padding: 15px;
+        background: #f0f7ed;
+        border-radius: 8px;
+        color: #2d5016;
+        font-weight: 500;
+      }
+
+      .controls-section {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 15px;
+        margin-bottom: 20px;
+      }
+
+      .control-group {
+        display: flex;
+        flex-direction: column;
+      }
+
+      label {
+        color: #2d5016;
+        font-weight: 600;
+        margin-bottom: 8px;
+        font-size: 0.95em;
+      }
+
+      input[type="number"] {
+        padding: 12px;
+        border: 2px solid #4a7c2a;
+        border-radius: 8px;
+        font-size: 1em;
+        color: #2d5016;
+        transition: border-color 0.3s ease;
+      }
+
+      input[type="number"]:focus {
+        outline: none;
+        border-color: #3a6a1f;
+      }
+
+      .button-group {
+        display: flex;
+        gap: 15px;
+        margin-top: 20px;
+      }
+
+      button {
+        flex: 1;
+        padding: 15px 30px;
+        border: none;
+        border-radius: 10px;
+        font-size: 1.1em;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.3s ease;
+        color: white;
+      }
+
+      .btn-primary {
+        background: #4a7c2a;
+      }
+
+      .btn-primary:hover {
+        background: #3a6a1f;
+        transform: translateY(-2px);
+        box-shadow: 0 5px 15px rgba(74, 124, 42, 0.4);
+      }
+
+      .btn-secondary {
+        background: #6c757d;
+      }
+
+      .btn-secondary:hover {
+        background: #5a6268;
+        transform: translateY(-2px);
+        box-shadow: 0 5px 15px rgba(108, 117, 125, 0.4);
+      }
+
+      .btn-success {
+        background: #28a745;
+      }
+
+      .btn-success:hover {
+        background: #218838;
+        transform: translateY(-2px);
+        box-shadow: 0 5px 15px rgba(40, 167, 69, 0.4);
+      }
+
+      .hidden {
+        display: none;
+      }
+
+      .aspect-ratio-toggle {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-bottom: 15px;
+        padding: 10px;
+        background: #f0f7ed;
+        border-radius: 8px;
+      }
+
+      .aspect-ratio-toggle input[type="checkbox"] {
+        width: 20px;
+        height: 20px;
+        cursor: pointer;
+      }
+
+      .aspect-ratio-toggle label {
+        margin: 0;
+        cursor: pointer;
+      }
+
+      .filter-section {
+        display: flex;
+        gap: 15px;
+        margin-bottom: 15px;
+        flex-wrap: wrap;
+      }
+
+      .filter-toggle {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 10px;
+        background: #f0f7ed;
+        border-radius: 8px;
+        flex: 1;
+        min-width: 200px;
+      }
+
+      .filter-toggle input[type="checkbox"] {
+        width: 20px;
+        height: 20px;
+        cursor: pointer;
+      }
+
+      .filter-toggle label {
+        margin: 0;
+        cursor: pointer;
+      }
+
+      .edit-mode-toggle {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 10px;
+        background: #fff3cd;
+        border-radius: 8px;
+        flex: 1;
+        min-width: 200px;
+      }
+
+      .edit-mode-toggle.active {
+        background: #ffe69c;
+        border: 2px solid #ffc107;
+      }
+
+      .edit-mode-toggle input[type="checkbox"] {
+        width: 20px;
+        height: 20px;
+        cursor: pointer;
+      }
+
+      .edit-mode-toggle label {
+        margin: 0;
+        cursor: pointer;
+      }
+
+      canvas.edit-mode {
+        cursor: crosshair;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <h1>Image Resolution Editor</h1>
+
+      <div class="upload-section">
+        <div class="file-input-wrapper">
+          <input
+            type="file"
+            id="imageInput"
+            class="file-input"
+            accept="image/*"
+          />
+          <label for="imageInput" class="file-input-label" id="fileLabel">
+            📷 Click to Upload Image
+          </label>
+        </div>
+      </div>
+
+      <div class="preview-section hidden" id="previewSection">
+        <div class="info-display" id="originalInfo"></div>
+        <div class="canvas-container">
+          <canvas id="imageCanvas"></canvas>
+        </div>
+        <div class="info-display" id="currentInfo"></div>
+
+        <div class="filter-section">
+          <div class="aspect-ratio-toggle">
+            <input type="checkbox" id="maintainAspect" checked />
+            <label for="maintainAspect">Maintain Aspect Ratio</label>
+          </div>
+          <div class="filter-toggle">
+            <input type="checkbox" id="blackWhiteFilter" />
+            <label for="blackWhiteFilter">Black & White</label>
+          </div>
+        </div>
+
+        <div class="edit-mode-toggle" id="editModeToggle">
+          <input type="checkbox" id="editMode" />
+          <label for="editMode">Enable Red Pixel Painting</label>
+        </div>
+
+        <div class="controls-section">
+          <div class="control-group">
+            <label for="widthInput">Width (px)</label>
+            <input type="number" id="widthInput" min="1" step="1" />
+          </div>
+          <div class="control-group">
+            <label for="heightInput">Height (px)</label>
+            <input type="number" id="heightInput" min="1" step="1" />
+          </div>
+        </div>
+
+        <div class="button-group">
+          <button class="btn-primary" id="resizeBtn">Apply Resolution</button>
+          <button class="btn-secondary" id="resetBtn">Reset</button>
+          <button class="btn-success" id="downloadBtn">Download Image</button>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      const imageInput = document.getElementById("imageInput");
+      const fileLabel = document.getElementById("fileLabel");
+      const previewSection = document.getElementById("previewSection");
+      const imageCanvas = document.getElementById("imageCanvas");
+      const ctx = imageCanvas.getContext("2d");
+      const widthInput = document.getElementById("widthInput");
+      const heightInput = document.getElementById("heightInput");
+      const maintainAspect = document.getElementById("maintainAspect");
+      const resizeBtn = document.getElementById("resizeBtn");
+      const resetBtn = document.getElementById("resetBtn");
+      const downloadBtn = document.getElementById("downloadBtn");
+      const originalInfo = document.getElementById("originalInfo");
+      const currentInfo = document.getElementById("currentInfo");
+      const blackWhiteFilter = document.getElementById("blackWhiteFilter");
+      const editMode = document.getElementById("editMode");
+      const editModeToggle = document.getElementById("editModeToggle");
+
+      let originalImage = null;
+      let originalWidth = 0;
+      let originalHeight = 0;
+      let currentWidth = 0;
+      let currentHeight = 0;
+      let aspectRatio = 1;
+      let isBlackWhite = false;
+      let isEditMode = false;
+      let blackSquares = new Set(); // Store positions of black squares as "x,y"
+      let isMouseDown = false;
+      let lastPaintedCell = null;
+
+      imageInput.addEventListener("change", handleImageUpload);
+
+      function handleImageUpload(event) {
+        const file = event.target.files[0];
+        if (!file) return;
+
+        const reader = new FileReader();
+        reader.onload = function (e) {
+          const img = new Image();
+          img.onload = function () {
+            originalImage = img;
+            originalWidth = img.width;
+            originalHeight = img.height;
+            currentWidth = originalWidth;
+            currentHeight = originalHeight;
+            aspectRatio = originalWidth / originalHeight;
+
+            widthInput.value = originalWidth;
+            heightInput.value = originalHeight;
+
+            fileLabel.textContent = `✓ ${file.name}`;
+            fileLabel.classList.add("has-file");
+            previewSection.classList.remove("hidden");
+
+            originalInfo.textContent = `Original Resolution: ${originalWidth} × ${originalHeight} pixels`;
+            blackSquares.clear(); // Clear red pixels when new image is loaded
+            updateCanvas();
+            updateInfo();
+          };
+          img.src = e.target.result;
+        };
+        reader.readAsDataURL(file);
+      }
+
+      // Black and white filter toggle
+      blackWhiteFilter.addEventListener("change", function () {
+        isBlackWhite = blackWhiteFilter.checked;
+        updateCanvas();
+      });
+
+      // Edit mode toggle
+      editMode.addEventListener("change", function () {
+        isEditMode = editMode.checked;
+        if (isEditMode) {
+          imageCanvas.classList.add("edit-mode");
+          editModeToggle.classList.add("active");
+        } else {
+          imageCanvas.classList.remove("edit-mode");
+          editModeToggle.classList.remove("active");
+        }
+      });
+
+      // Helper function to get grid cell from mouse coordinates
+      function getGridCellFromEvent(e) {
+        const rect = imageCanvas.getBoundingClientRect();
+        const scaleX = imageCanvas.width / rect.width;
+        const scaleY = imageCanvas.height / rect.height;
+
+        const x = (e.clientX - rect.left) * scaleX;
+        const y = (e.clientY - rect.top) * scaleY;
+
+        const cellWidth = originalWidth / currentWidth;
+        const cellHeight = originalHeight / currentHeight;
+
+        const gridX = Math.floor(x / cellWidth);
+        const gridY = Math.floor(y / cellHeight);
+
+        return { gridX, gridY };
+      }
+
+      // Function to toggle a grid cell
+      function toggleGridCell(gridX, gridY) {
+        if (
+          gridX >= 0 &&
+          gridX < currentWidth &&
+          gridY >= 0 &&
+          gridY < currentHeight
+        ) {
+          const pos = `${gridX},${gridY}`;
+          if (blackSquares.has(pos)) {
+            blackSquares.delete(pos);
+          } else {
+            blackSquares.add(pos);
+          }
+          updateCanvas();
+        }
+      }
+
+      // Mouse down handler
+      imageCanvas.addEventListener("mousedown", function (e) {
+        if (!isEditMode || !originalImage) return;
+        isMouseDown = true;
+        const { gridX, gridY } = getGridCellFromEvent(e);
+        toggleGridCell(gridX, gridY);
+        lastPaintedCell = `${gridX},${gridY}`;
+      });
+
+      // Mouse move handler for continuous painting
+      imageCanvas.addEventListener("mousemove", function (e) {
+        if (!isEditMode || !originalImage || !isMouseDown) return;
+        const { gridX, gridY } = getGridCellFromEvent(e);
+        const currentCell = `${gridX},${gridY}`;
+
+        // Only paint if we've moved to a different cell
+        if (currentCell !== lastPaintedCell) {
+          toggleGridCell(gridX, gridY);
+          lastPaintedCell = currentCell;
+        }
+      });
+
+      // Mouse up handler
+      imageCanvas.addEventListener("mouseup", function () {
+        isMouseDown = false;
+        lastPaintedCell = null;
+      });
+
+      // Mouse leave handler to stop painting when mouse leaves canvas
+      imageCanvas.addEventListener("mouseleave", function () {
+        isMouseDown = false;
+        lastPaintedCell = null;
+      });
+
+      function updateCanvas() {
+        // Set canvas to original image size for display
+        imageCanvas.width = originalWidth;
+        imageCanvas.height = originalHeight;
+
+        // Draw the original full-resolution image
+        ctx.drawImage(originalImage, 0, 0, originalWidth, originalHeight);
+
+        // Apply black and white filter if enabled
+        if (isBlackWhite) {
+          applyBlackWhiteFilter();
+        }
+
+        // Make selected grid cells black in the actual image
+        applyBlackPixels();
+
+        // Draw red overlay to show selected cells
+        drawRedOverlay();
+
+        // Draw grid overlay representing the new resolution
+        drawGridOverlay();
+      }
+
+      function applyBlackPixels() {
+        if (blackSquares.size === 0) return;
+
+        const imageData = ctx.getImageData(0, 0, originalWidth, originalHeight);
+        const data = imageData.data;
+        const cellWidth = originalWidth / currentWidth;
+        const cellHeight = originalHeight / currentHeight;
+
+        blackSquares.forEach((pos) => {
+          const [gridX, gridY] = pos.split(",").map(Number);
+          const startX = Math.floor(gridX * cellWidth);
+          const startY = Math.floor(gridY * cellHeight);
+          const endX = Math.min(
+            Math.floor((gridX + 1) * cellWidth),
+            originalWidth
+          );
+          const endY = Math.min(
+            Math.floor((gridY + 1) * cellHeight),
+            originalHeight
+          );
+
+          // Make all pixels in this grid cell black
+          for (let y = startY; y < endY; y++) {
+            for (let x = startX; x < endX; x++) {
+              const index = (y * originalWidth + x) * 4;
+              data[index] = 0; // R
+              data[index + 1] = 0; // G
+              data[index + 2] = 0; // B
+              // Keep alpha channel as is
+            }
+          }
+        });
+
+        ctx.putImageData(imageData, 0, 0);
+      }
+
+      function drawRedOverlay() {
+        if (blackSquares.size === 0) return;
+
+        const cellWidth = originalWidth / currentWidth;
+        const cellHeight = originalHeight / currentHeight;
+
+        ctx.fillStyle = "rgba(255, 0, 0, 0.6)";
+        blackSquares.forEach((pos) => {
+          const [x, y] = pos.split(",").map(Number);
+          const xPos = x * cellWidth;
+          const yPos = y * cellHeight;
+          ctx.fillRect(xPos, yPos, cellWidth, cellHeight);
+        });
+      }
+
+      function applyBlackWhiteFilter() {
+        const imageData = ctx.getImageData(0, 0, originalWidth, originalHeight);
+        const data = imageData.data;
+
+        for (let i = 0; i < data.length; i += 4) {
+          const r = data[i];
+          const g = data[i + 1];
+          const b = data[i + 2];
+          // Convert to grayscale using luminance formula
+          const gray = Math.round(0.299 * r + 0.587 * g + 0.114 * b);
+          data[i] = gray;
+          data[i + 1] = gray;
+          data[i + 2] = gray;
+        }
+
+        ctx.putImageData(imageData, 0, 0);
+      }
+
+      function drawGridOverlay() {
+        if (!originalImage || currentWidth <= 0 || currentHeight <= 0) return;
+
+        const cellWidth = originalWidth / currentWidth;
+        const cellHeight = originalHeight / currentHeight;
+
+        ctx.strokeStyle = "rgba(74, 124, 42, 0.6)";
+        ctx.lineWidth = 1;
+
+        // Draw vertical grid lines
+        for (let x = 0; x <= currentWidth; x++) {
+          const xPos = x * cellWidth;
+          ctx.beginPath();
+          ctx.moveTo(xPos, 0);
+          ctx.lineTo(xPos, originalHeight);
+          ctx.stroke();
+        }
+
+        // Draw horizontal grid lines
+        for (let y = 0; y <= currentHeight; y++) {
+          const yPos = y * cellHeight;
+          ctx.beginPath();
+          ctx.moveTo(0, yPos);
+          ctx.lineTo(originalWidth, yPos);
+          ctx.stroke();
+        }
+
+        // Draw thicker border around the grid
+        ctx.strokeStyle = "rgba(45, 80, 22, 0.8)";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(0, 0, originalWidth, originalHeight);
+      }
+
+      function updateInfo() {
+        const cellWidth = originalWidth / currentWidth;
+        const cellHeight = originalHeight / currentHeight;
+        currentInfo.textContent = `Target Resolution: ${currentWidth} × ${currentHeight} pixels (Each grid cell: ${cellWidth.toFixed(
+          2
+        )} × ${cellHeight.toFixed(2)} pixels)`;
+      }
+
+      widthInput.addEventListener("input", function () {
+        if (maintainAspect.checked && originalImage) {
+          const newWidth = parseInt(widthInput.value) || currentWidth;
+          const newHeight = Math.round(newWidth / aspectRatio);
+          heightInput.value = newHeight;
+          currentWidth = newWidth;
+          currentHeight = newHeight;
+        } else {
+          currentWidth = parseInt(widthInput.value) || currentWidth;
+        }
+        updateCanvas();
+        updateInfo();
+      });
+
+      heightInput.addEventListener("input", function () {
+        if (maintainAspect.checked && originalImage) {
+          const newHeight = parseInt(heightInput.value) || currentHeight;
+          const newWidth = Math.round(newHeight * aspectRatio);
+          widthInput.value = newWidth;
+          currentWidth = newWidth;
+          currentHeight = newHeight;
+        } else {
+          currentHeight = parseInt(heightInput.value) || currentHeight;
+        }
+        updateCanvas();
+        updateInfo();
+      });
+
+      resizeBtn.addEventListener("click", function () {
+        currentWidth = parseInt(widthInput.value) || currentWidth;
+        currentHeight = parseInt(heightInput.value) || currentHeight;
+        updateCanvas();
+        updateInfo();
+      });
+
+      resetBtn.addEventListener("click", function () {
+        if (originalImage) {
+          currentWidth = originalWidth;
+          currentHeight = originalHeight;
+          widthInput.value = originalWidth;
+          heightInput.value = originalHeight;
+          blackSquares.clear(); // Clear red pixels on reset
+          isBlackWhite = false;
+          blackWhiteFilter.checked = false;
+          updateCanvas();
+          updateInfo();
+        }
+      });
+
+      downloadBtn.addEventListener("click", function () {
+        // Create a temporary canvas for the resized image
+        const tempCanvas = document.createElement("canvas");
+        tempCanvas.width = currentWidth;
+        tempCanvas.height = currentHeight;
+        const tempCtx = tempCanvas.getContext("2d");
+
+        // Draw the resized image
+        tempCtx.drawImage(originalImage, 0, 0, currentWidth, currentHeight);
+
+        // Apply black and white filter if enabled
+        if (isBlackWhite) {
+          const imageData = tempCtx.getImageData(
+            0,
+            0,
+            currentWidth,
+            currentHeight
+          );
+          const data = imageData.data;
+
+          for (let i = 0; i < data.length; i += 4) {
+            const r = data[i];
+            const g = data[i + 1];
+            const b = data[i + 2];
+            const gray = Math.round(0.299 * r + 0.587 * g + 0.114 * b);
+            data[i] = gray;
+            data[i + 1] = gray;
+            data[i + 2] = gray;
+          }
+
+          tempCtx.putImageData(imageData, 0, 0);
+        }
+
+        // Apply black pixels at the target resolution
+        const downloadImageData = tempCtx.getImageData(
+          0,
+          0,
+          currentWidth,
+          currentHeight
+        );
+        const downloadData = downloadImageData.data;
+
+        blackSquares.forEach((pos) => {
+          const [x, y] = pos.split(",").map(Number);
+          if (x >= 0 && x < currentWidth && y >= 0 && y < currentHeight) {
+            const index = (y * currentWidth + x) * 4;
+            downloadData[index] = 0; // R
+            downloadData[index + 1] = 0; // G
+            downloadData[index + 2] = 0; // B
+            // Keep alpha channel
+          }
+        });
+
+        tempCtx.putImageData(downloadImageData, 0, 0);
+
+        // Download the resized image
+        tempCanvas.toBlob(function (blob) {
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = `resized-image-${currentWidth}x${currentHeight}.png`;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+        });
+      });
+    </script>
+  </body>
+</html>
