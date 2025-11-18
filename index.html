@@ -108,6 +108,17 @@
         max-height: 70vh;
       }
 
+      /* Grid overlay canvas sits above the image and doesn't capture mouse */
+      .overlay-grid {
+        position: absolute;
+        top: 10px; /* align with container padding */
+        left: 10px; /* align with container padding */
+        width: calc(100% - 20px); /* account for padding */
+        height: calc(100% - 20px); /* account for padding */
+        pointer-events: none;
+        border-radius: 8px;
+      }
+
       .info-display {
         margin: 15px 0;
         padding: 15px;
@@ -306,6 +317,7 @@
         <div class="info-display" id="originalInfo"></div>
         <div class="canvas-container">
           <canvas id="imageCanvas"></canvas>
+          <canvas id="gridCanvas" class="overlay-grid"></canvas>
         </div>
         <div class="info-display" id="currentInfo"></div>
 
@@ -324,6 +336,10 @@
           <input type="checkbox" id="editMode" />
           <label for="editMode">Enable Red Pixel Painting</label>
         </div>
+        <div class="edit-mode-toggle" id="whiteModeToggle">
+          <input type="checkbox" id="whiteMode" />
+          <label for="whiteMode">Enable White Pixel Painting</label>
+        </div>
 
         <div class="controls-section">
           <div class="control-group">
@@ -334,6 +350,54 @@
             <label for="heightInput">Height (px)</label>
             <input type="number" id="heightInput" min="1" step="1" />
           </div>
+        </div>
+
+        <div class="controls-section">
+          <div class="control-group">
+            <label for="mapWidthMeters">Map Width (m)</label>
+            <input type="number" id="mapWidthMeters" min="0.0001" step="0.01" />
+          </div>
+          <div class="control-group">
+            <label for="mapHeightMeters">Map Height (m)</label>
+            <input
+              type="number"
+              id="mapHeightMeters"
+              min="0.0001"
+              step="0.01"
+            />
+          </div>
+          <div class="control-group">
+            <label for="posXMeters">Position X (m)</label>
+            <input type="number" id="posXMeters" step="0.01" />
+          </div>
+          <div class="control-group">
+            <label for="posYMeters">Position Y (m)</label>
+            <input type="number" id="posYMeters" step="0.01" />
+          </div>
+        </div>
+        <div class="info-display" id="metersResult"></div>
+
+        <div class="controls-section">
+          <div class="control-group">
+            <label for="pointXMeters">Point X (m)</label>
+            <input type="number" id="pointXMeters" step="0.01" />
+          </div>
+          <div class="control-group">
+            <label for="pointYMeters">Point Y (m)</label>
+            <input type="number" id="pointYMeters" step="0.01" />
+          </div>
+        </div>
+        <div class="button-group" style="margin-top: 10px">
+          <button class="btn-primary" id="plotPointBtn" style="flex: 0 1 auto">
+            Plot Point
+          </button>
+          <button
+            class="btn-secondary"
+            id="clearPointsBtn"
+            style="flex: 0 1 auto"
+          >
+            Clear Points
+          </button>
         </div>
 
         <div class="button-group">
@@ -350,6 +414,8 @@
       const previewSection = document.getElementById("previewSection");
       const imageCanvas = document.getElementById("imageCanvas");
       const ctx = imageCanvas.getContext("2d");
+      const gridCanvas = document.getElementById("gridCanvas");
+      const gctx = gridCanvas.getContext("2d");
       const widthInput = document.getElementById("widthInput");
       const heightInput = document.getElementById("heightInput");
       const maintainAspect = document.getElementById("maintainAspect");
@@ -361,6 +427,17 @@
       const blackWhiteFilter = document.getElementById("blackWhiteFilter");
       const editMode = document.getElementById("editMode");
       const editModeToggle = document.getElementById("editModeToggle");
+      const whiteMode = document.getElementById("whiteMode");
+      const whiteModeToggle = document.getElementById("whiteModeToggle");
+      const mapWidthMetersInput = document.getElementById("mapWidthMeters");
+      const mapHeightMetersInput = document.getElementById("mapHeightMeters");
+      const posXMetersInput = document.getElementById("posXMeters");
+      const posYMetersInput = document.getElementById("posYMeters");
+      const metersResult = document.getElementById("metersResult");
+      const pointXMetersInput = document.getElementById("pointXMeters");
+      const pointYMetersInput = document.getElementById("pointYMeters");
+      const plotPointBtn = document.getElementById("plotPointBtn");
+      const clearPointsBtn = document.getElementById("clearPointsBtn");
 
       let originalImage = null;
       let originalWidth = 0;
@@ -371,8 +448,13 @@
       let isBlackWhite = false;
       let isEditMode = false;
       let blackSquares = new Set(); // Store positions of black squares as "x,y"
+      let whiteSquares = new Set(); // Store positions of white squares as "x,y"
+      let plottedPoints = []; // Store plotted points as {x: meters, y: meters}
       let isMouseDown = false;
       let lastPaintedCell = null;
+      let isErasing = false;
+      const BW_THRESHOLD = 200; // threshold for black/white (0-255), higher -> more white
+      const BLACK_DETECT = 32; // detect black when downscaling (luminance threshold)
 
       imageInput.addEventListener("change", handleImageUpload);
 
@@ -400,6 +482,8 @@
 
             originalInfo.textContent = `Original Resolution: ${originalWidth} × ${originalHeight} pixels`;
             blackSquares.clear(); // Clear red pixels when new image is loaded
+            whiteSquares.clear(); // Clear white pixels when new image is loaded
+            plottedPoints = []; // Clear plotted points when new image is loaded
             updateCanvas();
             updateInfo();
           };
@@ -420,11 +504,36 @@
         if (isEditMode) {
           imageCanvas.classList.add("edit-mode");
           editModeToggle.classList.add("active");
+          // Make modes mutually exclusive
+          whiteMode.checked = false;
+          whiteModeToggle.classList.remove("active");
         } else {
           imageCanvas.classList.remove("edit-mode");
           editModeToggle.classList.remove("active");
         }
       });
+
+      // White mode toggle (mutually exclusive with red/edit mode)
+      whiteMode.addEventListener("change", function () {
+        const active = whiteMode.checked;
+        if (active) {
+          whiteModeToggle.classList.add("active");
+          editMode.checked = false;
+          imageCanvas.classList.remove("edit-mode");
+          editModeToggle.classList.remove("active");
+        } else {
+          whiteModeToggle.classList.remove("active");
+        }
+      });
+
+      // Helper function to get square cell size
+      function getSquareCellSize() {
+        if (currentWidth <= 0 || currentHeight <= 0) return 1;
+        // Use the smaller original pixels-per-cell to keep cells square
+        const cellW = originalWidth / currentWidth;
+        const cellH = originalHeight / currentHeight;
+        return Math.min(cellW, cellH);
+      }
 
       // Helper function to get grid cell from mouse coordinates
       function getGridCellFromEvent(e) {
@@ -435,23 +544,22 @@
         const x = (e.clientX - rect.left) * scaleX;
         const y = (e.clientY - rect.top) * scaleY;
 
-        const cellWidth = originalWidth / currentWidth;
-        const cellHeight = originalHeight / currentHeight;
+        const cellSize = getSquareCellSize(); // in original pixels
+        const gridSizeX = Math.floor(originalWidth / cellSize);
+        const gridSizeY = Math.floor(originalHeight / cellSize);
+        const gridSize = Math.min(gridSizeX, gridSizeY);
 
-        const gridX = Math.floor(x / cellWidth);
-        const gridY = Math.floor(y / cellHeight);
+        // Use precise calculation to determine which grid cell the mouse is in
+        const gridX = Math.min(Math.floor(x / cellSize), gridSize - 1);
+        const gridY = Math.min(Math.floor(y / cellSize), gridSize - 1);
 
-        return { gridX, gridY };
+        return { gridX: Math.max(0, gridX), gridY: Math.max(0, gridY) };
       }
 
       // Function to toggle a grid cell
       function toggleGridCell(gridX, gridY) {
-        if (
-          gridX >= 0 &&
-          gridX < currentWidth &&
-          gridY >= 0 &&
-          gridY < currentHeight
-        ) {
+        const gridSize = Math.min(currentWidth, currentHeight);
+        if (gridX >= 0 && gridX < gridSize && gridY >= 0 && gridY < gridSize) {
           const pos = `${gridX},${gridY}`;
           if (blackSquares.has(pos)) {
             blackSquares.delete(pos);
@@ -462,24 +570,60 @@
         }
       }
 
-      // Mouse down handler
+      // Prevent context menu for right-click erase
+      imageCanvas.addEventListener("contextmenu", function (e) {
+        e.preventDefault();
+      });
+
+      function paintCell(gridX, gridY, erase, mode) {
+        // Validate grid bounds using same calculation as getGridCellFromEvent
+        const cellSize = getSquareCellSize();
+        const gridSizeX = Math.floor(originalWidth / cellSize);
+        const gridSizeY = Math.floor(originalHeight / cellSize);
+        const gridSize = Math.min(gridSizeX, gridSizeY);
+
+        if (gridX < 0 || gridX >= gridSize || gridY < 0 || gridY >= gridSize) {
+          return;
+        }
+
+        const cellKey = `${gridX},${gridY}`;
+        let setRef = mode === "white" ? whiteSquares : blackSquares;
+        if (erase) {
+          if (setRef.has(cellKey)) {
+            setRef.delete(cellKey);
+            updateCanvas();
+          }
+        } else {
+          if (!setRef.has(cellKey)) {
+            setRef.add(cellKey);
+            updateCanvas();
+          }
+        }
+      }
+
+      // Mouse down handler (left-drag to paint, right/alt to erase)
       imageCanvas.addEventListener("mousedown", function (e) {
         if (!isEditMode || !originalImage) return;
         isMouseDown = true;
         const { gridX, gridY } = getGridCellFromEvent(e);
-        toggleGridCell(gridX, gridY);
-        lastPaintedCell = `${gridX},${gridY}`;
+        const pos = `${gridX},${gridY}`;
+        const activeMode = whiteMode.checked ? "white" : "red";
+        const setRef = activeMode === "white" ? whiteSquares : blackSquares;
+        isErasing = e.button === 2 || e.altKey || setRef.has(pos);
+        paintCell(gridX, gridY, isErasing, activeMode);
+        lastPaintedCell = `${activeMode}:${pos}`;
       });
 
-      // Mouse move handler for continuous painting
+      // Mouse move handler for continuous painting (no toggle jank)
       imageCanvas.addEventListener("mousemove", function (e) {
         if (!isEditMode || !originalImage || !isMouseDown) return;
         const { gridX, gridY } = getGridCellFromEvent(e);
-        const currentCell = `${gridX},${gridY}`;
+        const activeMode = whiteMode.checked ? "white" : "red";
+        const currentCell = `${activeMode}:${gridX},${gridY}`;
 
         // Only paint if we've moved to a different cell
         if (currentCell !== lastPaintedCell) {
-          toggleGridCell(gridX, gridY);
+          paintCell(gridX, gridY, isErasing, activeMode);
           lastPaintedCell = currentCell;
         }
       });
@@ -509,45 +653,84 @@
           applyBlackWhiteFilter();
         }
 
-        // Make selected grid cells black in the actual image
-        applyBlackPixels();
+        // Make selected grid cells black and white in the actual image
+        applyBlackAndWhitePixels();
 
         // Draw red overlay to show selected cells
         drawRedOverlay();
+        // Draw white overlay to show selected cells
+        drawWhiteOverlay();
+
+        // Draw plotted points
+        drawPlottedPoints();
 
         // Draw grid overlay representing the new resolution
         drawGridOverlay();
       }
 
-      function applyBlackPixels() {
-        if (blackSquares.size === 0) return;
+      function applyBlackAndWhitePixels() {
+        if (blackSquares.size === 0 && whiteSquares.size === 0) return;
 
         const imageData = ctx.getImageData(0, 0, originalWidth, originalHeight);
         const data = imageData.data;
-        const cellWidth = originalWidth / currentWidth;
-        const cellHeight = originalHeight / currentHeight;
+        const cellSize = getSquareCellSize();
 
+        // Apply black pixels
         blackSquares.forEach((pos) => {
           const [gridX, gridY] = pos.split(",").map(Number);
-          const startX = Math.floor(gridX * cellWidth);
-          const startY = Math.floor(gridY * cellHeight);
+
+          // Calculate precise boundaries for each square grid cell
+          const startX = Math.round(gridX * cellSize);
+          const startY = Math.round(gridY * cellSize);
           const endX = Math.min(
-            Math.floor((gridX + 1) * cellWidth),
+            Math.round((gridX + 1) * cellSize),
             originalWidth
           );
           const endY = Math.min(
-            Math.floor((gridY + 1) * cellHeight),
+            Math.round((gridY + 1) * cellSize),
             originalHeight
           );
 
           // Make all pixels in this grid cell black
           for (let y = startY; y < endY; y++) {
             for (let x = startX; x < endX; x++) {
-              const index = (y * originalWidth + x) * 4;
-              data[index] = 0; // R
-              data[index + 1] = 0; // G
-              data[index + 2] = 0; // B
-              // Keep alpha channel as is
+              if (x >= 0 && x < originalWidth && y >= 0 && y < originalHeight) {
+                const index = (y * originalWidth + x) * 4;
+                data[index] = 0; // R
+                data[index + 1] = 0; // G
+                data[index + 2] = 0; // B
+                // Keep alpha channel as is
+              }
+            }
+          }
+        });
+
+        // Apply white pixels (white takes precedence if both are on same cell)
+        whiteSquares.forEach((pos) => {
+          const [gridX, gridY] = pos.split(",").map(Number);
+
+          // Calculate precise boundaries for each square grid cell
+          const startX = Math.round(gridX * cellSize);
+          const startY = Math.round(gridY * cellSize);
+          const endX = Math.min(
+            Math.round((gridX + 1) * cellSize),
+            originalWidth
+          );
+          const endY = Math.min(
+            Math.round((gridY + 1) * cellSize),
+            originalHeight
+          );
+
+          // Make all pixels in this grid cell white
+          for (let y = startY; y < endY; y++) {
+            for (let x = startX; x < endX; x++) {
+              if (x >= 0 && x < originalWidth && y >= 0 && y < originalHeight) {
+                const index = (y * originalWidth + x) * 4;
+                data[index] = 255; // R
+                data[index + 1] = 255; // G
+                data[index + 2] = 255; // B
+                // Keep alpha channel as is
+              }
             }
           }
         });
@@ -558,15 +741,66 @@
       function drawRedOverlay() {
         if (blackSquares.size === 0) return;
 
-        const cellWidth = originalWidth / currentWidth;
-        const cellHeight = originalHeight / currentHeight;
+        const cellSize = getSquareCellSize();
 
         ctx.fillStyle = "rgba(255, 0, 0, 0.6)";
         blackSquares.forEach((pos) => {
           const [x, y] = pos.split(",").map(Number);
-          const xPos = x * cellWidth;
-          const yPos = y * cellHeight;
-          ctx.fillRect(xPos, yPos, cellWidth, cellHeight);
+          const xPos = Math.round(x * cellSize);
+          const yPos = Math.round(y * cellSize);
+          const size = Math.round((x + 1) * cellSize) - xPos;
+          ctx.fillRect(xPos, yPos, size, size);
+        });
+      }
+
+      function drawWhiteOverlay() {
+        if (whiteSquares.size === 0) return;
+
+        const cellSize = getSquareCellSize();
+
+        ctx.fillStyle = "rgba(255, 255, 255, 0.6)";
+        whiteSquares.forEach((pos) => {
+          const [x, y] = pos.split(",").map(Number);
+          const xPos = Math.round(x * cellSize);
+          const yPos = Math.round(y * cellSize);
+          const size = Math.round((x + 1) * cellSize) - xPos;
+          ctx.fillRect(xPos, yPos, size, size);
+        });
+      }
+
+      function drawPlottedPoints() {
+        if (plottedPoints.length === 0 || !originalImage) return;
+
+        const mapWm = parseFloat(mapWidthMetersInput.value);
+        const mapHm = parseFloat(mapHeightMetersInput.value);
+
+        if (!isFinite(mapWm) || !isFinite(mapHm) || mapWm <= 0 || mapHm <= 0) {
+          return; // Can't plot without map dimensions
+        }
+
+        // Convert meters to pixel coordinates on the original image
+        plottedPoints.forEach((point) => {
+          const pxX = (point.x / mapWm) * originalWidth;
+          const pxY = (point.y / mapHm) * originalHeight;
+
+          // Draw a circle marker for the point
+          ctx.fillStyle = "#00ff00"; // Green color
+          ctx.strokeStyle = "#006600"; // Dark green border
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(pxX, pxY, 8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          // Draw a small crosshair for better visibility
+          ctx.strokeStyle = "#006600";
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(pxX - 6, pxY);
+          ctx.lineTo(pxX + 6, pxY);
+          ctx.moveTo(pxX, pxY - 6);
+          ctx.lineTo(pxX, pxY + 6);
+          ctx.stroke();
         });
       }
 
@@ -578,56 +812,140 @@
           const r = data[i];
           const g = data[i + 1];
           const b = data[i + 2];
-          // Convert to grayscale using luminance formula
+          // Convert to luminance
           const gray = Math.round(0.299 * r + 0.587 * g + 0.114 * b);
-          data[i] = gray;
-          data[i + 1] = gray;
-          data[i + 2] = gray;
+          const v = gray >= BW_THRESHOLD ? 255 : 0; // white or black
+          data[i] = v;
+          data[i + 1] = v;
+          data[i + 2] = v;
         }
 
         ctx.putImageData(imageData, 0, 0);
       }
 
+      // Draw grid overlay in CSS pixels for crisp, square lines at any scale
       function drawGridOverlay() {
         if (!originalImage || currentWidth <= 0 || currentHeight <= 0) return;
 
-        const cellWidth = originalWidth / currentWidth;
-        const cellHeight = originalHeight / currentHeight;
+        const dpr = window.devicePixelRatio || 1;
+        const rect = imageCanvas.getBoundingClientRect();
 
-        ctx.strokeStyle = "rgba(74, 124, 42, 0.6)";
-        ctx.lineWidth = 1;
+        // Resize overlay canvas to match displayed size (CSS pixels) with DPR scaling
+        gridCanvas.width = Math.max(1, Math.round(rect.width * dpr));
+        gridCanvas.height = Math.max(1, Math.round(rect.height * dpr));
+        gctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        gctx.clearRect(0, 0, rect.width, rect.height);
 
-        // Draw vertical grid lines
-        for (let x = 0; x <= currentWidth; x++) {
-          const xPos = x * cellWidth;
-          ctx.beginPath();
-          ctx.moveTo(xPos, 0);
-          ctx.lineTo(xPos, originalHeight);
-          ctx.stroke();
+        // Cell size in CSS pixels (square)
+        const cellSizeCss = Math.min(
+          rect.width / currentWidth,
+          rect.height / currentHeight
+        );
+        const cols = Math.floor(rect.width / cellSizeCss);
+        const rows = Math.floor(rect.height / cellSizeCss);
+
+        gctx.strokeStyle = "rgba(74, 124, 42, 0.6)";
+        gctx.lineWidth = 1;
+
+        // Vertical lines
+        for (let x = 0; x <= cols; x++) {
+          const xPos = Math.round(x * cellSizeCss) + 0.5;
+          gctx.beginPath();
+          gctx.moveTo(xPos, 0);
+          gctx.lineTo(xPos, rect.height);
+          gctx.stroke();
         }
 
-        // Draw horizontal grid lines
-        for (let y = 0; y <= currentHeight; y++) {
-          const yPos = y * cellHeight;
-          ctx.beginPath();
-          ctx.moveTo(0, yPos);
-          ctx.lineTo(originalWidth, yPos);
-          ctx.stroke();
+        // Horizontal lines
+        for (let y = 0; y <= rows; y++) {
+          const yPos = Math.round(y * cellSizeCss) + 0.5;
+          gctx.beginPath();
+          gctx.moveTo(0, yPos);
+          gctx.lineTo(rect.width, yPos);
+          gctx.stroke();
         }
 
-        // Draw thicker border around the grid
-        ctx.strokeStyle = "rgba(45, 80, 22, 0.8)";
-        ctx.lineWidth = 2;
-        ctx.strokeRect(0, 0, originalWidth, originalHeight);
+        // Border
+        gctx.strokeStyle = "rgba(45, 80, 22, 0.8)";
+        gctx.lineWidth = 2;
+        gctx.strokeRect(1, 1, rect.width - 2, rect.height - 2);
       }
+      // Redraw grid on window resize to maintain crispness
+      window.addEventListener("resize", function () {
+        if (!previewSection.classList.contains("hidden")) {
+          drawGridOverlay();
+        }
+      });
 
       function updateInfo() {
-        const cellWidth = originalWidth / currentWidth;
-        const cellHeight = originalHeight / currentHeight;
-        currentInfo.textContent = `Target Resolution: ${currentWidth} × ${currentHeight} pixels (Each grid cell: ${cellWidth.toFixed(
+        const cellSize = getSquareCellSize(); // original pixels per square cell
+        const gridCols = Math.floor(originalWidth / cellSize);
+        const gridRows = Math.floor(originalHeight / cellSize);
+        currentInfo.textContent = `Target Resolution: ${currentWidth} × ${currentHeight} px | Square grid: ${gridCols} × ${gridRows} | Cell size: ${cellSize.toFixed(
           2
-        )} × ${cellHeight.toFixed(2)} pixels)`;
+        )} px`;
+        updateMetersMapping();
       }
+
+      // Convert meters to pixel positions (original and target)
+      function updateMetersMapping() {
+        const mapWm = parseFloat(mapWidthMetersInput.value);
+        const mapHm = parseFloat(mapHeightMetersInput.value);
+        const xm = parseFloat(posXMetersInput.value);
+        const ym = parseFloat(posYMetersInput.value);
+
+        // Calculate conversion factors (only need map size)
+        if (!isFinite(mapWm) || !isFinite(mapHm) || mapWm <= 0 || mapHm <= 0) {
+          metersResult.textContent =
+            "Meters → Pixels: enter map size (m) to see conversion factors.";
+          return;
+        }
+
+        // 1) Multiplier to convert meters to pixels - using SCALED DOWN resolution
+        const pxPerMeterXExact = currentWidth / mapWm;
+        const pxPerMeterYExact = currentHeight / mapHm;
+        const pixelsPerMeterX = Math.round(pxPerMeterXExact); // rounded for integer use
+        const pixelsPerMeterY = Math.round(pxPerMeterYExact);
+
+        // 2) Multiplier to convert pixels to meters - using SCALED DOWN resolution
+        const metersPerPixelX = mapWm / currentWidth;
+        const metersPerPixelY = mapHm / currentHeight;
+
+        let resultText = `Conversion Factors | `;
+        resultText += `Meters→Pixels (rounded): (${pixelsPerMeterX}, ${pixelsPerMeterY}) px/m | `;
+        resultText += `Meters→Pixels (exact): (${pxPerMeterXExact.toFixed(
+          6
+        )}, ${pxPerMeterYExact.toFixed(6)}) px/m | `;
+        resultText += `Pixels→Meters: (${metersPerPixelX.toFixed(
+          6
+        )}, ${metersPerPixelY.toFixed(6)}) m/px`;
+
+        // If position is also provided, show pixel positions
+        if (isFinite(xm) && isFinite(ym)) {
+          const pxXOriginal = (xm / mapWm) * originalWidth;
+          const pxYOriginal = (ym / mapHm) * originalHeight;
+          const pxXTarget = (xm / mapWm) * currentWidth;
+          const pxYTarget = (ym / mapHm) * currentHeight;
+
+          resultText += ` | Position (${xm}, ${ym})m → Original: (${pxXOriginal.toFixed(
+            2
+          )}, ${pxYOriginal.toFixed(2)}) px | Target: (${pxXTarget.toFixed(
+            2
+          )}, ${pxYTarget.toFixed(2)}) px`;
+        }
+
+        metersResult.textContent = resultText;
+      }
+
+      // Recompute on inputs change
+      [
+        mapWidthMetersInput,
+        mapHeightMetersInput,
+        posXMetersInput,
+        posYMetersInput,
+      ].forEach((el) => {
+        el.addEventListener("input", updateMetersMapping);
+      });
 
       widthInput.addEventListener("input", function () {
         if (maintainAspect.checked && originalImage) {
@@ -671,11 +989,47 @@
           widthInput.value = originalWidth;
           heightInput.value = originalHeight;
           blackSquares.clear(); // Clear red pixels on reset
+          whiteSquares.clear(); // Clear white pixels on reset
+          plottedPoints = []; // Clear plotted points on reset
           isBlackWhite = false;
           blackWhiteFilter.checked = false;
           updateCanvas();
           updateInfo();
         }
+      });
+
+      plotPointBtn.addEventListener("click", function () {
+        const xm = parseFloat(pointXMetersInput.value);
+        const ym = parseFloat(pointYMetersInput.value);
+        const mapWm = parseFloat(mapWidthMetersInput.value);
+        const mapHm = parseFloat(mapHeightMetersInput.value);
+
+        if (!isFinite(xm) || !isFinite(ym)) {
+          alert("Please enter valid X and Y coordinates in meters.");
+          return;
+        }
+
+        if (!isFinite(mapWm) || !isFinite(mapHm) || mapWm <= 0 || mapHm <= 0) {
+          alert("Please enter map width and height in meters first.");
+          return;
+        }
+
+        // Validate that the point is within the map bounds
+        if (xm < 0 || xm > mapWm || ym < 0 || ym > mapHm) {
+          alert(
+            `Point coordinates (${xm}, ${ym})m are outside the map bounds (0-${mapWm}m, 0-${mapHm}m).`
+          );
+          return;
+        }
+
+        // Add the point to the array
+        plottedPoints.push({ x: xm, y: ym });
+        updateCanvas();
+      });
+
+      clearPointsBtn.addEventListener("click", function () {
+        plottedPoints = [];
+        updateCanvas();
       });
 
       downloadBtn.addEventListener("click", function () {
@@ -686,30 +1040,66 @@
         const tempCtx = tempCanvas.getContext("2d");
 
         // Draw the resized image
-        tempCtx.drawImage(originalImage, 0, 0, currentWidth, currentHeight);
-
-        // Apply black and white filter if enabled
+        // If black/white mode is enabled, perform OR-downscale: if any source pixel is "black", output pixel is black
         if (isBlackWhite) {
-          const imageData = tempCtx.getImageData(
+          // Read original image pixels
+          const srcCanvas = document.createElement("canvas");
+          srcCanvas.width = originalWidth;
+          srcCanvas.height = originalHeight;
+          const srcCtx = srcCanvas.getContext("2d");
+          srcCtx.drawImage(originalImage, 0, 0, originalWidth, originalHeight);
+          const src = srcCtx.getImageData(
             0,
             0,
-            currentWidth,
-            currentHeight
-          );
-          const data = imageData.data;
+            originalWidth,
+            originalHeight
+          ).data;
 
-          for (let i = 0; i < data.length; i += 4) {
-            const r = data[i];
-            const g = data[i + 1];
-            const b = data[i + 2];
-            const gray = Math.round(0.299 * r + 0.587 * g + 0.114 * b);
-            data[i] = gray;
-            data[i + 1] = gray;
-            data[i + 2] = gray;
+          const out = tempCtx.createImageData(currentWidth, currentHeight);
+          const outData = out.data;
+          const scaleX = originalWidth / currentWidth;
+          const scaleY = originalHeight / currentHeight;
+
+          for (let oy = 0; oy < currentHeight; oy++) {
+            const y0 = Math.floor(oy * scaleY);
+            const y1 = Math.min(originalHeight, Math.ceil((oy + 1) * scaleY));
+            for (let ox = 0; ox < currentWidth; ox++) {
+              const x0 = Math.floor(ox * scaleX);
+              const x1 = Math.min(originalWidth, Math.ceil((ox + 1) * scaleX));
+
+              // Check if ANY pixel in the source region is NOT pure white
+              // If any pixel is non-white (even slightly), output pixel becomes black
+              let allWhite = true;
+              for (let sy = y0; sy < y1 && allWhite; sy++) {
+                let idx = (sy * originalWidth + x0) * 4;
+                for (let sx = x0; sx < x1; sx++, idx += 4) {
+                  const r = src[idx];
+                  const g = src[idx + 1];
+                  const b = src[idx + 2];
+                  // Check if pixel is NOT pure white (255,255,255)
+                  // Any non-white pixel (even slightly) makes the output pixel black
+                  if (r !== 255 || g !== 255 || b !== 255) {
+                    allWhite = false;
+                    break;
+                  }
+                }
+              }
+
+              const oidx = (oy * currentWidth + ox) * 4;
+              // If all pixels are white, output is white; otherwise black
+              const v = allWhite ? 255 : 0;
+              outData[oidx] = v;
+              outData[oidx + 1] = v;
+              outData[oidx + 2] = v;
+              outData[oidx + 3] = 255;
+            }
           }
-
-          tempCtx.putImageData(imageData, 0, 0);
+          tempCtx.putImageData(out, 0, 0);
+        } else {
+          tempCtx.drawImage(originalImage, 0, 0, currentWidth, currentHeight);
         }
+
+        // No post-threshold step needed when isBlackWhite; it's already binary
 
         // Apply black pixels at the target resolution
         const downloadImageData = tempCtx.getImageData(
@@ -719,15 +1109,61 @@
           currentHeight
         );
         const downloadData = downloadImageData.data;
+        const gridSize = Math.min(currentWidth, currentHeight);
+        // Cell size in the downloaded image - each cell should be square
+        const cellSize =
+          gridSize > 0 ? Math.min(currentWidth, currentHeight) / gridSize : 1;
 
         blackSquares.forEach((pos) => {
-          const [x, y] = pos.split(",").map(Number);
-          if (x >= 0 && x < currentWidth && y >= 0 && y < currentHeight) {
-            const index = (y * currentWidth + x) * 4;
-            downloadData[index] = 0; // R
-            downloadData[index + 1] = 0; // G
-            downloadData[index + 2] = 0; // B
-            // Keep alpha channel
+          const [gridX, gridY] = pos.split(",").map(Number);
+          const startX = Math.round(gridX * cellSize);
+          const startY = Math.round(gridY * cellSize);
+          const endX = Math.min(
+            Math.round((gridX + 1) * cellSize),
+            currentWidth
+          );
+          const endY = Math.min(
+            Math.round((gridY + 1) * cellSize),
+            currentHeight
+          );
+
+          for (let y = startY; y < endY; y++) {
+            for (let x = startX; x < endX; x++) {
+              if (x >= 0 && x < currentWidth && y >= 0 && y < currentHeight) {
+                const index = (y * currentWidth + x) * 4;
+                downloadData[index] = 0; // R
+                downloadData[index + 1] = 0; // G
+                downloadData[index + 2] = 0; // B
+                // Keep alpha channel
+              }
+            }
+          }
+        });
+
+        // Apply white squares at the target resolution
+        whiteSquares.forEach((pos) => {
+          const [gridX, gridY] = pos.split(",").map(Number);
+          const startX = Math.round(gridX * cellSize);
+          const startY = Math.round(gridY * cellSize);
+          const endX = Math.min(
+            Math.round((gridX + 1) * cellSize),
+            currentWidth
+          );
+          const endY = Math.min(
+            Math.round((gridY + 1) * cellSize),
+            currentHeight
+          );
+
+          for (let y = startY; y < endY; y++) {
+            for (let x = startX; x < endX; x++) {
+              if (x >= 0 && x < currentWidth && y >= 0 && y < currentHeight) {
+                const index = (y * currentWidth + x) * 4;
+                downloadData[index] = 255; // R
+                downloadData[index + 1] = 255; // G
+                downloadData[index + 2] = 255; // B
+                // Keep alpha channel
+              }
+            }
           }
         });
 
